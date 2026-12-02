@@ -378,6 +378,26 @@ details.textcard .whylist { color: var(--muted); font-size: 14px; }
 }
 .readout .dim { color: var(--muted); }
 
+/* tarjeta de luz: salida y puesta de sol */
+.lightcard { margin-top: 12px; padding: 8px 18px 12px; }
+.lightcard h3 {
+  margin: 8px 2px 2px; font-size: 15px; font-weight: 600; color: var(--muted);
+}
+.lightrows .lrow {
+  display: flex; gap: 12px; align-items: baseline;
+  padding: 10px 0; border-top: 1px solid var(--line); min-width: 0;
+}
+.lightrows .lrow:first-child { border-top: none; }
+.lightrows .k {
+  flex: 0 0 auto; width: 136px; font-size: 13px; color: var(--muted);
+}
+.lightrows .v {
+  font-weight: 600; min-width: 0; overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.lightrows .v strong { font-weight: 700; }
+.lightrows .v .dim { color: var(--muted); font-weight: 400; }
+
 /* gráficas */
 .charts { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; min-width: 0; }
 .chart { background: var(--surface); border-radius: var(--radius); padding: 14px 12px 8px; min-width: 0; text-align: center; }

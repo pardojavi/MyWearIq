@@ -7,6 +7,7 @@
   var HOURLY = ['temperature_2m', 'apparent_temperature', 'precipitation',
     'precipitation_probability', 'wind_speed_10m', 'wind_direction_10m',
     'wind_gusts_10m', 'weather_code', 'uv_index', 'is_day'].join(',');
+  var DAILY = ['sunrise', 'sunset'].join(',');   /* hora local de la salida/puesta de sol */
 
   var MSG_429 = 'Open-Meteo ha alcanzado su límite de uso gratuito. Prueba de nuevo en unos minutos.';
   var MSG_NET = 'No se ha podido contactar con Open-Meteo. Revisa la conexión a internet o «Ver ejemplo» funciona sin red.';
@@ -52,6 +53,7 @@
     var q = 'latitude=' + lats.map(coord).join(',') +
       '&longitude=' + lons.map(coord).join(',') +
       '&hourly=' + HOURLY +
+      '&daily=' + DAILY +
       '&timezone=auto&wind_speed_unit=kmh' +
       '&start_date=' + opts.start + '&end_date=' + opts.end;
     if (opts.elevations && opts.elevations.length === lats.length) {
@@ -61,7 +63,8 @@
     return get(url).then(function (json) {
       var list = Array.isArray(json) ? json : [json];
       if (!list.length || !list[0] || !list[0].hourly) throw new Error(MSG_NET);
-      return list.map(function (e) { return e.hourly; });
+      /* hourly + daily (sol) por punto; daily puede faltar y se rellena en domain */
+      return list.map(function (e) { return { hourly: e.hourly, daily: e.daily || null }; });
     });
   }
 

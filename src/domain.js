@@ -373,14 +373,95 @@
     'precipitation_probability', 'wind_speed_10m', 'wind_direction_10m',
     'wind_gusts_10m', 'weather_code', 'uv_index', 'is_day'];
 
+  /* ---------- sol: salida y puesta (hora local de la ruta) ---------- */
+  /* Ventana de crepúsculo (min) alrededor de la salida y de la puesta de sol:
+     la luz para rodar no aparece de golpe, entra y sale de forma suave. */
+  var LIGHT_RAMP = 45;
+
+  /* Respaldo sin `daily`: se estima con las transiciones de is_day del día.
+     Solo si hay noche → día y día → noche dentro del mismo día. */
+  function sunFromIsDay(h) {
+    var days = [], sunrise = [], sunset = [];
+    if (!h.times || !h.times.length || !h.is_day || !h.is_day.length) return { days: days, sunrise: sunrise, sunset: sunset };
+    var start = 0;
+    while (start < h.times.length) {
+      var d = dateOf(h.times[start]), end = start;
+      while (end + 1 < h.times.length && dateOf(h.times[end + 1]) === d) end++;
+      var firstDay = -1, lastDay = -1;
+      for (var i = start; i <= end; i++) {
+        if (h.is_day[i] === 1 || h.is_day[i] === true) {
+          if (firstDay < 0) firstDay = i;
+          lastDay = i;
+        }
+      }
+      /* hace falta ver el amanecer (noche → día) y el ocaso (día → noche) */
+      if (firstDay > start && lastDay < end && lastDay >= firstDay) {
+        days.push(h.times[start]);
+        sunrise.push(h.times[firstDay]);
+        sunset.push(h.times[lastDay] + 60);
+      }
+      start = end + 1;
+    }
+    return { days: days, sunrise: sunrise, sunset: sunset };
+  }
+
+  function prepareSun(daily, hourlyFallback) {
+    var days = [], sunrise = [], sunset = [];
+    if (daily && Array.isArray(daily.time)) {
+      for (var i = 0; i < daily.time.length; i++) {
+        var d = daily.time[i] ? toMin(daily.time[i]) : null;
+        var sr = daily.sunrise && daily.sunrise[i] ? toMin(daily.sunrise[i]) : null;
+        var ss = daily.sunset && daily.sunset[i] ? toMin(daily.sunset[i]) : null;
+        if (d == null || sr == null || ss == null) continue;
+        days.push(d); sunrise.push(sr); sunset.push(ss);
+      }
+    }
+    if (!days.length && hourlyFallback) return sunFromIsDay(hourlyFallback);
+    return { days: days, sunrise: sunrise, sunset: sunset };
+  }
+
+  /* Amanecer y ocaso del día que contiene a tm (saturando en los extremos). */
+  function sunFor(sun, tm) {
+    if (!sun || !sun.days || !sun.days.length || tm == null) return null;
+    var days = sun.days, i = 0;
+    while (i < days.length - 1 && tm >= days[i + 1]) i++;
+    if (tm < days[0]) i = 0;
+    return { dayStart: days[i], sunrise: sun.sunrise[i], sunset: sun.sunset[i] };
+  }
+
+  /* Luz para rodar (0–100 %) según la salida y la puesta de sol:
+     0 = sin luz, 100 = pleno día, con crepúsculo suave en los bordes. */
+  function lightAt(sunrise, sunset, tm) {
+    if (sunrise == null || sunset == null || tm == null) return null;
+    if (!(sunset > sunrise)) return 0;             /* sin información fiable */
+    if (tm <= sunrise - LIGHT_RAMP) return 0;
+    if (tm >= sunset + LIGHT_RAMP) return 0;
+    var mid = (sunrise + sunset) / 2;
+    var v;
+    if (sunset - LIGHT_RAMP <= sunrise + LIGHT_RAMP) {
+      /* día muy corto: sube y baja sin meseta intermedia */
+      v = tm < mid
+        ? (tm - (sunrise - LIGHT_RAMP)) / (mid - (sunrise - LIGHT_RAMP))
+        : 1 - (tm - mid) / ((sunset + LIGHT_RAMP) - mid);
+    } else if (tm < sunrise + LIGHT_RAMP) {
+      v = (tm - (sunrise - LIGHT_RAMP)) / (2 * LIGHT_RAMP);
+    } else if (tm <= sunset - LIGHT_RAMP) {
+      v = 1;
+    } else {
+      v = 1 - (tm - (sunset - LIGHT_RAMP)) / (2 * LIGHT_RAMP);
+    }
+    return clamp(v, 0, 1) * 100;
+  }
+
   /* Prepara la respuesta de un punto: minutos + arrays sin null. */
-  function prepareHourly(entry) {
+  function prepareHourly(entry, daily) {
     var h = { times: (entry.time || []).map(toMin).filter(function (m) { return m != null; }) };
     HOURLY_KEYS.forEach(function (k) {
       var a = entry[k];
       h[k] = Array.isArray(a) ? fillNulls(a) : [];
     });
     h.elevation = entry.elevation != null ? entry.elevation : null;
+    h.sun = prepareSun(daily, h);
     return h;
   }
 
@@ -404,6 +485,10 @@
       var code = interpNearest(H.times, H.weather_code, tm);
       var uv = interpLinear(H.times, H.uv_index, tm);
       var day = interpNearest(H.times, H.is_day, tm);
+      var sun = sunFor(H.sun, tm);
+      var sunrise = sun ? sun.sunrise : null;
+      var sunset = sun ? sun.sunset : null;
+      var light = lightAt(sunrise, sunset, tm);
       if (s.ele == null && H.elevation != null) s.ele = H.elevation;
       var cyclistSpeed = s.speed != null ? s.speed : (ctx.cyclistSpeed || V_FLAT.media);
       var headwind = windComponent(wind, dir, s.bearing);
@@ -413,10 +498,52 @@
         bearing: s.bearing, grade: s.grade, speed: s.speed, cyclistSpeed: cyclistSpeed,
         temp: temp, apparent: apparent, wind: wind, gust: gust, dir: dir,
         headwind: headwind, precip: precip, prob: prob, code: code, uv: uv, day: day,
+        sunrise: sunrise, sunset: sunset, light: light,
         feel: feel
       });
     }
     return out;
+  }
+
+  /* ---------- luz: minutos con luz/oscuridad y eventos de sol en la ventana ---------- */
+  function lightStats(series, depMin, durMin) {
+    var n = series.length;
+    if (!n || series[0].light == null) return null;
+    var daylightMin = 0, darkMin = 0, i;
+    for (i = 0; i < n - 1; i++) {
+      var seg = series[i + 1].t - series[i].t;
+      var a = series[i].light, b = series[i + 1].light;
+      if (!(seg > 0) || a == null || b == null) continue;
+      var f = (a + b) / 200;                 /* media en tanto por uno */
+      daylightMin += seg * f;
+      darkMin += seg * (1 - f);
+    }
+    /* salidas/puestas de sol que ocurren durante la ruta (una sola vez cada una) */
+    var events = [], seenR = {}, seenS = {};
+    if (depMin != null) {
+      var end = depMin + (durMin || 0);
+      for (i = 0; i < n; i++) {
+        var s = series[i];
+        if (s.sunrise != null && s.sunrise > depMin && s.sunrise < end && seenR[s.sunrise] !== 1) {
+          seenR[s.sunrise] = 1;
+          events.push({ kind: 'sunrise', min: s.sunrise, t: s.sunrise - depMin });
+        }
+        if (s.sunset != null && s.sunset > depMin && s.sunset < end && seenS[s.sunset] !== 1) {
+          seenS[s.sunset] = 1;
+          events.push({ kind: 'sunset', min: s.sunset, t: s.sunset - depMin });
+        }
+      }
+      events.sort(function (x, y) { return x.min - y.min; });
+    }
+    return {
+      start: series[0].light,
+      end: series[n - 1].light,
+      daylightMin: daylightMin,
+      darkMin: darkMin,
+      sunrise: series[0].sunrise,
+      sunset: series[0].sunset,
+      events: events
+    };
   }
 
   /* ---------- estadísticas de la ruta ---------- */
@@ -499,6 +626,7 @@
       }
       closeCur();
     }
+    st.light = lightStats(series, st.departureMin, st.durationMin);
     return st;
   }
 
@@ -542,8 +670,14 @@
         H.wind_gusts_10m.push(24 + 14 * warm);
         H.weather_code.push(lluvia ? 61 : (warm > 0.4 ? 2 : 1));
         H.uv_index.push(Math.round(4 * warm * 10) / 10);
-        H.is_day.push(hr >= 7 && hr <= 19 ? 1 : 0);
+        H.is_day.push(hr >= 7 && hr < 19 ? 1 : 0);
       }
+      /* sol simulado: amanece a las 07:00 y se pone a las 19:00 en las 2 jornadas */
+      H.sun = {
+        days: [base, base + 1440],
+        sunrise: [base + 7 * 60, base + 1440 + 7 * 60],
+        sunset: [base + 19 * 60, base + 1440 + 19 * 60]
+      };
       return H;
     });
   }
@@ -568,6 +702,8 @@
     fillNulls: fillNulls, slot: slot, interpLinear: interpLinear, interpNext: interpNext,
     interpNearest: interpNearest, interpDir: interpDir,
     prepareHourly: prepareHourly, buildSeries: buildSeries,
+    /* sol y luz */
+    LIGHT_RAMP: LIGHT_RAMP, prepareSun: prepareSun, sunFor: sunFor, lightAt: lightAt,
     /* estadísticas */
     computeStats: computeStats,
     /* ejemplo */

@@ -34,7 +34,7 @@ y abre <http://localhost:8000/index.html>.
 ### Pruebas
 
 ```bash
-node tests/domain.test.js     # → «15 pruebas superadas»
+node tests/domain.test.js     # → «16 pruebas superadas»
 node --check src/services.js  # (idem src/charts.js, src/app.js, src/rules.js, src/domain.js)
 ```
 
@@ -57,7 +57,7 @@ tests/domain.test.js  pruebas en Node (assert), sin dependencias
 
 | Dato | Servicio | Notas |
 | --- | --- | --- |
-| Previsión | `api.open-meteo.com/v1/forecast` | Sin clave. **Una sola petición** con todas las coordenadas de la ruta; si el track trae altitud se envía `elevation=` para que el modelo ajuste la temperatura. |
+| Previsión | `api.open-meteo.com/v1/forecast` | Sin clave. **Una sola petición** con todas las coordenadas de la ruta; si el track trae altitud se envía `elevation=` para que el modelo ajuste la temperatura. Incluye `daily=sunrise,sunset` (amanecer y ocaso por punto, hora local) y el horario `is_day`. |
 | Búsqueda de lugares | `geocoding-api.open-meteo.com` | Solo al pulsar «Buscar» o Enter (nunca Nominatim). |
 | Mapa base | `tile.openstreetmap.org` | Solo visualización; no se precarga ninguna tesela. |
 
@@ -93,6 +93,13 @@ tests/domain.test.js  pruebas en Node (assert), sin dependencias
    El botón **«Ver otras combinaciones»** abre un popup con hasta 3 alternativas coherentes:
    abrigarte al salir y quitarte por el camino, capas del principio encima de la ropa del
    final, o salir templado y llevar lo frío en el bolsillo.
+
+6. **Luz**: la misma petición trae `daily=sunrise,sunset` por punto (si no llega, se estiman
+   con las transiciones de `is_day`). La **luz para rodar** va de 0 a 100 % con un crepúsculo
+   de ±45 min alrededor de la salida y de la puesta de sol. La pestaña Ruta añade la tarjeta
+   **«Luz y sol»** (amanecer y ocaso del día, luz al salir y al llegar, minutos con luz y en
+   oscuridad, y si el sol sale o se pone en mitad de la ruta) y una **gráfica** con esas horas
+   marcadas sobre la curva de luz.
 
 Todos los umbrales, las velocidades y los textos de ropa viven en `src/rules.js` como datos
 editables; **no se cambian sin avisar al usuario**.

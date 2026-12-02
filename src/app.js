@@ -28,6 +28,12 @@
     if (m === 60) { h++; m = 0; }
     return h + ' h ' + (m < 10 ? '0' : '') + m;
   }
+  /* como durShort, pero en minutos si no llega a la hora */
+  function durSmart(min) {
+    if (min == null || !isFinite(min)) return '—';
+    if (min < 60) return Math.round(min) + ' min';
+    return durShort(min);
+  }
 
   /* ---------------- estado ---------------- */
   var st = {
@@ -450,6 +456,45 @@
     $('route-info').textContent = parts.join(' · ');
   }
 
+  /* ---------------- pestaña Ruta · luz (salida y puesta de sol) ---------------- */
+  function lightWord(v) {
+    if (v == null || !isFinite(v)) return 'sin datos';
+    if (v >= 85) return 'a pleno día';
+    if (v >= 40) return 'con luz';
+    if (v >= 12) return 'en penumbra';
+    return 'en oscuridad';
+  }
+
+  function renderLight() {
+    var el = $('lightcard'), rows = $('lightrows');
+    var s = st.stats;
+    var L = s && s.light;
+    if (!st.series || !st.series.length || !L || L.start == null) { el.hidden = true; return; }
+    var out = [];
+    function row(k, v) {
+      out.push('<div class="lrow"><span class="k">' + esc(k) + '</span>' +
+        '<span class="v">' + v + '</span></div>');
+    }
+    if (L.sunrise != null && L.sunset != null) {
+      var len = L.sunset - L.sunrise;
+      row('Sol del día',
+        'Amanece <strong>' + D.hhmm(L.sunrise) + '</strong> · se pone <strong>' +
+        D.hhmm(L.sunset) + '</strong>' +
+        (len > 0 ? ' <span class="dim">(' + durSmart(len) + ' de luz)</span>' : ''));
+    }
+    row('Al salir', lightWord(L.start) + ' <span class="dim">· ' + num(L.start) + ' %</span>');
+    row('Al llegar', lightWord(L.end) + ' <span class="dim">· ' + num(L.end) + ' %</span>');
+    row('Durante la ruta',
+      durSmart(L.daylightMin) + ' con luz <span class="dim">· ' +
+      durSmart(L.darkMin) + ' en oscuridad</span>');
+    (L.events || []).forEach(function (ev) {
+      if (ev.kind === 'sunrise') row('Amanece en ruta', '<strong>' + D.hhmm(ev.min) + '</strong>');
+      else row('Se pone el sol', '<strong>' + D.hhmm(ev.min) + '</strong>');
+    });
+    rows.innerHTML = out.join('');
+    el.hidden = false;
+  }
+
   /* ---------------- tramos hora a hora ---------------- */
   function nearestIdx(tTargets, t) {
     var best = 0, bestD = Infinity;
@@ -475,6 +520,7 @@
       if (p.dist != null) d.push('km ' + num(p.dist, 1));
       if (p.wind != null && isFinite(p.wind)) d.push('viento ' + num(p.wind) + ' km/h');
       if (p.precip != null && isFinite(p.precip) && p.precip > 0) d.push('lluvia ' + num(p.precip, 1) + ' mm');
+      if (p.light != null && p.light < 50) d.push('luz ' + num(p.light) + ' %');
       var c = scaleColor(SCALES.feel, p.feel);
       return '<div class="srow"><i style="background:' + c + '" aria-hidden="true"></i>' +
         '<span class="t">' + esc(label) + '</span>' +
@@ -510,11 +556,40 @@
     }
     parts.push(v);
     parts.push('Lluvia ' + num(s.precip, 1) + ' mm · ' + num(s.prob) + ' %');
+    if (s.light != null) parts.push('Luz ' + num(s.light) + ' %');
     parts.push('Alt. ' + num(s.ele) + ' m');
     $('readout').textContent = parts.join(' · ');
   }
 
   /* ---------------- gráficas ---------------- */
+  /* Posición en km de un instante: sitúa las marcas de sol en el eje de distancia. */
+  function distAtTime(tm) {
+    var ser = st.series;
+    if (!ser || !ser.length || st.totalKm == null) return null;
+    if (tm <= ser[0].tm) return ser[0].dist != null ? ser[0].dist : 0;
+    for (var i = 0; i < ser.length - 1; i++) {
+      if (tm <= ser[i + 1].tm) {
+        var a = ser[i], b = ser[i + 1];
+        if (a.dist == null || b.dist == null) return null;
+        var span = b.tm - a.tm;
+        var f = span > 0 ? (tm - a.tm) / span : 0;
+        return a.dist + (b.dist - a.dist) * f;
+      }
+    }
+    return ser[ser.length - 1].dist;
+  }
+  function sunEvents() {
+    var L = st.stats && st.stats.light;
+    if (!L || !L.events || !L.events.length) return null;
+    return L.events.map(function (ev) {
+      return {
+        t: ev.t,
+        dist: distAtTime(ev.min),
+        label: (ev.kind === 'sunrise' ? 'Amanece ' : 'Ocaso ') + D.hhmm(ev.min)
+      };
+    });
+  }
+
   var charts = null;
   function ensureCharts() {
     if (charts) return charts;
@@ -531,6 +606,7 @@
       hasKm: st.totalKm != null,
       hasEle: st.hasEle || st.series.some(function (s) { return s.ele != null; }),
       departureMin: st.departureMin,
+      sunEvents: sunEvents(),
       cursor: st.cursor
     });
   }
@@ -655,6 +731,7 @@
     renderHero();
     updateResSummary();
     renderRouteInfo();
+    renderLight();
     renderMap();
     renderCharts();
     renderReadout();
@@ -835,7 +912,7 @@
       prepare = Promise.resolve(D.simulateHourlies(samples, v.date));
     } else {
       prepare = fetchForecast(samples, duration).then(function (entries) {
-        return entries.map(D.prepareHourly);
+        return entries.map(function (e) { return D.prepareHourly(e.hourly, e.daily); });
       });
     }
 
@@ -867,7 +944,7 @@
   function runDemo() {
     st.demo = true;
     setDay('man');
-    $('time').value = '08:30';
+    $('time').value = '06:00';   /* sale antes de que amanezca a las 07:00 */
     $('circular').checked = false;
     $('ret').value = '';
     $('speed').value = 'media';

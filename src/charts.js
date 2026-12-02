@@ -52,6 +52,9 @@
 
   var DEFS = [
     { id: 'sky', type: 'strip', title: 'Tiempo', h: 30 },
+    { id: 'light', type: 'line', title: 'Luz para rodar', unit: '%', h: 96,
+      yFixed: [0, 100], markers: true,
+      series: [{ key: 'light', label: 'Luz', token: '--warn', fill: true }] },
     { id: 'temp', type: 'line', title: 'Temperatura', unit: '°C', h: 118,
       series: [{ key: 'temp', label: 'Aire', token: '--c-temp' },
                { key: 'feel', label: 'Sensación', token: '--c-feel' }] },
@@ -185,6 +188,7 @@
         });
       }
       if (b.def.type === 'strip') return [0, 1];
+      if (b.def.yFixed) return b.def.yFixed.slice();
       if (!isFinite(lo)) { lo = 0; hi = 1; }
       if (lo === hi) { lo -= 1; hi += 1; }
       var pad = (hi - lo) * 0.1;
@@ -214,6 +218,7 @@
       if (!state) return;
       blocks.forEach(function (b) {
         if (b.def.id === 'ele' && !hasSeries('ele')) { b.wrap.style.display = 'none'; return; }
+        if (b.def.id === 'light' && !hasSeries('light')) { b.wrap.style.display = 'none'; return; }
         b.wrap.style.display = '';
       });
       var vis = blocks.filter(function (x) { return x.wrap.style.display !== 'none'; });
@@ -236,6 +241,8 @@
       var ink = token('--ink'), muted = token('--muted'), line = token('--line');
       ctx.font = '11px Inter, system-ui, sans-serif';
       ctx.textBaseline = 'middle';
+
+      if (b.def.id === 'light') drawLightBg(ctx, g, plotW, plotH);
 
       if (isStrip) { drawStrip(b, ctx, X, g, plotW, plotH, dom); }
       else {
@@ -270,6 +277,9 @@
           drawSeries(ctx, se, X, Y, g, plotH, token(se.token));
         });
         if (b.def.line2 && hasSeries(b.def.line2.key)) drawLine2(b, ctx, X, g, plotH);
+        if (b.def.markers && state.sunEvents && state.sunEvents.length) {
+          drawSunEvents(ctx, X, g, plotW, plotH);
+        }
       }
 
       /* cursor compartido */
@@ -307,6 +317,50 @@
           ctx.fillText(t.label, x, y);
         });
       }
+    }
+
+    /* Fondo de la gráfica de luz: oscuro abajo (sin luz) y cálido arriba (pleno día). */
+    function drawLightBg(ctx, g, plotW, plotH) {
+      var DARK = '#060A0D';   /* oscuro fijo: vale en tema claro y oscuro */
+      var gr = ctx.createLinearGradient(0, g.t + plotH, 0, g.t);
+      gr.addColorStop(0, withAlpha(DARK, 0.22));
+      gr.addColorStop(0.5, withAlpha(DARK, 0.06));
+      gr.addColorStop(1, withAlpha(token('--warn'), 0.14));
+      ctx.fillStyle = gr;
+      ctx.fillRect(g.l, g.t, plotW, plotH);
+    }
+
+    /* Líneas verticales de salida y puesta de sol con su hora. */
+    function drawSunEvents(ctx, X, g, plotW, plotH) {
+      ctx.save();
+      (state.sunEvents || []).forEach(function (ev) {
+        var xv = state.xMode === 'time' ? ev.t : ev.dist;
+        if (xv == null || !isFinite(xv)) return;
+        var x = X(xv);
+        if (x < g.l || x > g.l + plotW) return;
+        ctx.strokeStyle = withAlpha(token('--warn'), 0.85);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(Math.round(x) + 0.5, g.t);
+        ctx.lineTo(Math.round(x) + 0.5, g.t + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        var txt = String(ev.label || '');
+        if (!txt) return;
+        ctx.font = '11px Inter, system-ui, sans-serif';
+        var tw = ctx.measureText(txt).width;
+        var tx = x + 5;
+        if (tx + tw > g.l + plotW) tx = x - tw - 5;
+        if (tx < g.l + 2) tx = g.l + 2;
+        ctx.fillStyle = token('--surface');
+        ctx.fillRect(tx - 3, g.t + 1, tw + 6, 14);
+        ctx.fillStyle = token('--warn');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(txt, tx, g.t + 3);
+      });
+      ctx.restore();
     }
 
     function drawStrip(b, ctx, X, g, plotW, plotH, dom) {

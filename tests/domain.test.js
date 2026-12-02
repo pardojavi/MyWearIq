@@ -299,4 +299,65 @@ test(15, 'Amplitud térmica, capa base, lluvia localizada y alternativas', funct
   assert.ok(/Abrigarte al salir/.test(alts[0].title), 'primera: abrigarse al salir');
 });
 
+/* 16 · Luz: salida/puesta de sol, crepúsculo suave y minutos con luz en ruta */
+test(16, 'Luz: crepúsculo suave, minutos con luz y eventos de sol', function () {
+  var sr = D.toMin('2026-12-02T08:00'), ss = D.toMin('2026-12-02T17:00');
+  assert.strictEqual(D.lightAt(sr, ss, sr - 60), 0, 'antes del crepúsculo: sin luz');
+  assert.ok(D.lightAt(sr, ss, sr - 20) > 0 && D.lightAt(sr, ss, sr - 20) < 50, 'la luz entra poco a poco');
+  assert.strictEqual(D.lightAt(sr, ss, sr), 50, 'al amanecer: 50 %');
+  assert.strictEqual(D.lightAt(sr, ss, (sr + ss) / 2), 100, 'a mediodía: pleno día');
+  assert.strictEqual(D.lightAt(sr, ss, ss), 50, 'al ocaso: 50 %');
+  assert.strictEqual(D.lightAt(sr, ss, ss + 60), 0, 'ya anochecido: sin luz');
+  assert.strictEqual(D.lightAt(null, ss, sr), null, 'sin amanecer: sin datos');
+  assert.strictEqual(D.lightAt(ss, sr, sr), 0, 'horas invertidas: sin luz');
+
+  /* daily de Open-Meteo → amanecer y ocaso por día */
+  var sun = D.prepareSun({
+    time: ['2026-12-02', '2026-12-03'],
+    sunrise: ['2026-12-02T08:18', '2026-12-03T08:19'],
+    sunset: ['2026-12-02T17:49', '2026-12-03T17:49']
+  }, null);
+  assert.strictEqual(sun.days.length, 2);
+  assert.strictEqual(D.hhmm(D.sunFor(sun, D.toMin('2026-12-02T12:00')).sunrise), '08:18');
+  assert.strictEqual(D.hhmm(D.sunFor(sun, D.toMin('2026-12-03T02:00')).sunrise), '08:19', 'sigue el día que toca');
+  assert.strictEqual(D.hhmm(D.sunFor(sun, D.toMin('2026-12-05T02:00')).sunset), '17:49', 'satura en el último día');
+  assert.strictEqual(D.sunFor(null, 0), null, 'sin datos de sol');
+
+  /* respaldo sin daily: se estima con las transiciones de is_day */
+  var base = D.toMin('2026-12-02T00:00'), entry = { time: [], is_day: [] };
+  for (var k = 0; k < 48; k++) {
+    var hr = k % 24;
+    entry.time.push(D.fromMin(base + k * 60));
+    entry.is_day.push(hr >= 8 && hr <= 16 ? 1 : 0);
+  }
+  var fb = D.prepareSun(null, { times: entry.time.map(D.toMin), is_day: entry.is_day });
+  assert.strictEqual(D.hhmm(fb.sunrise[0]), '08:00', 'amanecer estimado por is_day');
+  assert.strictEqual(D.hhmm(fb.sunset[0]), '17:00', 'ocaso estimado por is_day');
+
+  /* serie con luz → estadísticas de la ruta */
+  var H = D.prepareHourly(entry, {
+    time: ['2026-12-02'], sunrise: ['2026-12-02T08:18'], sunset: ['2026-12-02T17:00']
+  });
+  var dep = D.toMin('2026-12-02T08:00');
+  var samples = [0, 60, 180].map(function (t, i) {
+    return { lat: 40, lon: -3, dist: i * 5, t: t, ele: 500, bearing: 90, grade: 0 };
+  });
+  var series = D.buildSeries(samples, [H], { departureMin: dep });
+  assert.ok(Math.abs(series[0].light - 30) < 1e-6, 'la salida es en pleno crepúsculo: ' + series[0].light);
+  assert.ok(series[1].light > 90 && series[1].light < 100, 'la luz sigue entrando: ' + series[1].light);
+  assert.strictEqual(series[2].light, 100, 'a mediodía: pleno día');
+  assert.strictEqual(D.hhmm(series[0].sunrise), '08:18');
+  var st = D.computeStats(series, { departureMin: dep, totalKm: 10, hasEle: true });
+  assert.ok(st.light, 'estadísticas de luz');
+  assert.ok(Math.abs(st.light.daylightMin - 156) < 1e-6, 'minutos con luz: ' + st.light.daylightMin);
+  assert.ok(Math.abs(st.light.darkMin - 24) < 1e-6, 'minutos de oscuridad: ' + st.light.darkMin);
+  assert.ok(Math.abs(st.light.daylightMin + st.light.darkMin - 180) < 1e-6, 'suman la duración');
+  assert.strictEqual(st.light.events.length, 1, 'un evento de sol dentro de la ruta');
+  assert.strictEqual(st.light.events[0].kind, 'sunrise');
+  assert.strictEqual(st.light.events[0].t, 18, 'amanece 18 min después de salir');
+  /* sin luz en la serie → sin estadísticas */
+  var bare = D.computeStats([mk(0), mk(1)], { departureMin: 480 });
+  assert.strictEqual(bare.light, null);
+});
+
 console.log(passed + ' pruebas superadas');
