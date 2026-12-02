@@ -682,6 +682,101 @@
     });
   }
 
+  /* ---------- propuestas de hora de salida ---------- */
+  /* Franja y umbrales de las propuestas. `from`/`to` son las 06:00 y las
+     22:00 del día de salida, `step` redondea a cuartos de hora.
+     `leaveLight` = luz mínima para salir de casa (ya se ve),
+     `homeLight` = luz mínima al llegar a casa, `feel` = sensación mínima (°C). */
+  var PROPOSE = { from: 6 * 60, to: 22 * 60, step: 15, leaveLight: 70, homeLight: 20, feel: 9 };
+  var IDEAL_FEEL = 17;              /* sensación media con la que se compara el gusto */
+
+  function ceilStep(m, step) { return Math.ceil(m / step) * step; }
+  function floorStep(m, step) { return Math.floor(m / step) * step; }
+
+  /* Hora de salida con luz según el sol del día (`sun` de prepareSun/prepareHourly).
+     opts: { mode:'am'|'pm', dayStart, durMin, nowMin } → null si no hay hueco.
+       am → la más temprana a la que ya se ve para salir.
+       pm → la más tardía con la que aún se llega con luz a casa. */
+  function proposeLight(sun, opts) {
+    opts = opts || {};
+    if (!sun || opts.dayStart == null) return null;
+    /* `sun` puede venir con arrays por día (prepareSun) o ya resuelto a un día */
+    var day = Array.isArray(sun.sunrise) ? sunFor(sun, opts.dayStart + 12 * 60) : sun;
+    if (!day || day.sunrise == null || day.sunset == null) return null;
+    var sr = day.sunrise, ss = day.sunset;
+    var durMin = opts.durMin || 0, step = PROPOSE.step, t, best = null;
+    var lo = opts.dayStart + PROPOSE.from;
+    if (opts.nowMin != null && opts.nowMin > lo) lo = opts.nowMin;
+    var hi = opts.dayStart + PROPOSE.to;
+    if (lo > hi) return null;
+    if (opts.mode === 'pm') {
+      for (t = floorStep(hi, step); t >= lo; t -= step) {
+        var home = lightAt(sr, ss, t + durMin);
+        if (home != null && home >= PROPOSE.homeLight) { best = t; break; }
+      }
+    } else {
+      for (t = ceilStep(lo, step); t <= hi; t += step) {
+        var out = lightAt(sr, ss, t);
+        if (out != null && out >= PROPOSE.leaveLight) { best = t; break; }
+      }
+    }
+    if (best == null) return null;
+    return {
+      min: best, mode: opts.mode === 'pm' ? 'pm' : 'am', arrival: best + durMin,
+      lightDep: lightAt(sr, ss, best),
+      lightArr: lightAt(sr, ss, best + durMin),
+      sunrise: sr, sunset: ss
+    };
+  }
+
+  /* Entre las horas candidatas elige la más agradable: primero las que
+     cumplen las dos condiciones (sensación ≥ PROPOSE.feel y sin lluvia),
+     luego solo una, y dentro de cada grupo la que más cerca está de una
+     sensación media agradable (IDEAL_FEEL).
+     cands: [{ min, feelMin, feelMean, precipMax, probMax }] */
+  function proposePleasant(cands) {
+    if (!cands || !cands.length) return null;
+    var list = cands.map(function (c) {
+      var warm = c.feelMin != null && c.feelMin >= PROPOSE.feel;
+      var dry = !(c.precipMax > 0);
+      return {
+        min: c.min, warm: warm, dry: dry,
+        met: (warm ? 1 : 0) + (dry ? 1 : 0),
+        ideal: c.feelMean == null ? 0 : Math.abs(c.feelMean - IDEAL_FEEL),
+        feelMin: c.feelMin, feelMean: c.feelMean,
+        precipMax: c.precipMax, probMax: c.probMax
+      };
+    });
+    list.sort(function (a, b) {
+      if (b.met !== a.met) return b.met - a.met;
+      if (a.ideal !== b.ideal) return a.ideal - b.ideal;
+      if ((a.probMax || 0) !== (b.probMax || 0)) return (a.probMax || 0) - (b.probMax || 0);
+      return a.min - b.min;
+    });
+    return list[0];
+  }
+
+  /* Estadísticas de una ventana de salida sin tocar los samples originales:
+     copia los tiempos, los reparte hasta `arrivalMin` y devuelve computeStats. */
+  function windowStats(samples, hourlies, depMin, opts) {
+    opts = opts || {};
+    var arr = samples.map(function (s) {
+      var c = {};
+      for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k)) c[k] = s[k];
+      return c;
+    });
+    computeTiming(arr, {
+      departureMin: depMin,
+      arrivalMin: opts.arrivalMin != null ? opts.arrivalMin : null,
+      uniform: opts.uniform, durationMin: opts.durationMin, vFlat: opts.vFlat
+    });
+    var series = buildSeries(arr, hourlies, { departureMin: depMin, cyclistSpeed: opts.cyclistSpeed });
+    return computeStats(series, {
+      departureMin: depMin, totalKm: opts.totalKm, hasEle: opts.hasEle,
+      up: opts.up, down: opts.down
+    });
+  }
+
   return {
     /* fechas */
     toMin: toMin, fromMin: fromMin, hhmm: hhmm, dateOf: dateOf, addDays: addDays,
@@ -704,6 +799,9 @@
     prepareHourly: prepareHourly, buildSeries: buildSeries,
     /* sol y luz */
     LIGHT_RAMP: LIGHT_RAMP, prepareSun: prepareSun, sunFor: sunFor, lightAt: lightAt,
+    /* propuestas de hora de salida */
+    PROPOSE: PROPOSE, proposeLight: proposeLight, proposePleasant: proposePleasant,
+    windowStats: windowStats,
     /* estadísticas */
     computeStats: computeStats,
     /* ejemplo */

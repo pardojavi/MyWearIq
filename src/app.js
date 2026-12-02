@@ -902,13 +902,25 @@
     recomputeSeries();
   }
 
-  /* ---------------- cálculo principal ---------------- */
-  function calculate() {
+  /* ---------------- cálculo principal ----------------
+     opts.hourlies: previsión ya descargada (evita una petición).
+     opts.note: mensaje que se muestra al terminar en vez de vaciar #msg. */
+  function setIdle() {
+    st.busy = false;
+    $('go').disabled = false;
+    $('prop-light').disabled = false;
+    $('prop-pleasant').disabled = false;
+  }
+
+  function calculate(opts) {
+    opts = opts || {};
     if (st.busy) return;
     var v = validate();
     if (v.err) { msg(v.err, 'err'); return; }
     st.busy = true;
     $('go').disabled = true;
+    $('prop-light').disabled = true;
+    $('prop-pleasant').disabled = true;
     msg('Calculando…', 'ok');
 
     st.departureMin = v.dep;
@@ -923,13 +935,15 @@
       samples = buildSamples(v.dep, st.windowMin);
       duration = samples[samples.length - 1].t;
     } catch (e) {
-      st.busy = false; $('go').disabled = false;
+      setIdle();
       msg(e && e.message ? e.message : 'No se ha podido preparar la ruta.', 'err');
       return;
     }
 
     var prepare;
-    if (st.demo) {
+    if (opts.hourlies) {
+      prepare = Promise.resolve(opts.hourlies);
+    } else if (st.demo) {
       prepare = Promise.resolve(D.simulateHourlies(samples, v.date));
     } else {
       prepare = fetchForecast(samples, duration).then(function (entries) {
@@ -952,13 +966,154 @@
         });
       }
       finishCalculation(samples, hourlies);
-      msg('');
+      msg(opts.note || '', opts.note ? 'ok' : '');
     }).catch(function (e) {
       msg(e && e.message ? e.message : 'Error inesperado al calcular.', 'err');
     }).then(function () {
-      st.busy = false;
-      $('go').disabled = false;
+      setIdle();
     });
+  }
+
+  /* ---------------- propuestas de hora de salida ---------------- */
+  function nowMin() {
+    var d = new Date();
+    return D.toMin(D.today() + 'T' + D.pad2(d.getHours()) + ':' + D.pad2(d.getMinutes()));
+  }
+
+  function setNote(text, kind) {
+    $('propose-info').textContent = text;
+    msg(text, kind || 'ok');
+  }
+
+  /* Previsión de todo el día para proponer (una sola petición, cacheada 30 min). */
+  function fetchDayForecast(samples, date, durMin) {
+    var end = D.dateOf(D.toMin(date + 'T00:00') + D.PROPOSE.to + durMin + 60);
+    return S.forecast({
+      lats: samples.map(function (s) { return s.lat; }),
+      lons: samples.map(function (s) { return s.lon; }),
+      start: date,
+      end: end,
+      elevations: st.hasEle ? samples.map(function (s) { return Math.round(s.ele); }) : null
+    }).then(function (entries) {
+      return entries.map(function (e) { return D.prepareHourly(e.hourly, e.daily); });
+    });
+  }
+
+  /* Prueba cada hora candidata (06:00–22:00) y elige la más agradable. */
+  function pleasantCandidates(samples, hourlies, dateMin, durMin, now) {
+    var lo = dateMin + D.PROPOSE.from;
+    if (now != null && now > lo) lo = now;
+    var hi = dateMin + D.PROPOSE.to, out = [], t;
+    for (t = Math.ceil(lo / D.PROPOSE.step) * D.PROPOSE.step; t <= hi; t += D.PROPOSE.step) {
+      var s = D.windowStats(samples, hourlies, t, {
+        arrivalMin: t + durMin, vFlat: vFlatOf(), cyclistSpeed: vFlatOf(),
+        totalKm: st.totalKm, hasEle: st.hasEle, up: st.up, down: st.down
+      });
+      out.push({
+        min: t,
+        feelMin: s.feel ? s.feel.min : null,
+        feelMean: s.feel ? s.feel.mean : null,
+        precipMax: s.rain ? s.rain.maxPrecip : null,
+        probMax: s.rain ? s.rain.maxProb : null
+      });
+    }
+    return D.proposePleasant(out);
+  }
+
+  function lightNote(r) {
+    if (r.mode === 'am') {
+      return 'Propuesta: salir a las ' + D.hhmm(r.min) + ' · amanece a las ' +
+        D.hhmm(r.sunrise) + ' y ya se ve (luz ' + Math.round(r.lightDep) + ' %)';
+    }
+    return 'Propuesta: salir a las ' + D.hhmm(r.min) + ' · ocaso a las ' +
+      D.hhmm(r.sunset) + ' y llegas a las ' + D.hhmm(r.arrival) +
+      ' con luz ' + Math.round(r.lightArr) + ' %';
+  }
+
+  function pleasantNote(r) {
+    var warm = 'sensación ≥ ' + D.PROPOSE.feel + '° (mín. ' + num(r.feelMin, 0) + '°)';
+    var dry = 'sin lluvia', txt;
+    if (r.warm && r.dry) txt = 'se cumplen ' + warm + ' y ' + dry;
+    else if (r.warm) txt = 'solo se cumple ' + warm + '; lluvia hasta ' + num(r.precipMax, 1) + ' mm';
+    else if (r.dry) txt = 'solo se cumple ' + dry + '; ' + warm + ' no se cumple';
+    else txt = 'no se cumple ninguna: ' + warm + ' (mín. ' + num(r.feelMin, 0) +
+      '°) y lluvia hasta ' + num(r.precipMax, 1) + ' mm';
+    return 'Propuesta: salir a las ' + D.hhmm(r.min) + ' · ' + txt;
+  }
+
+  function noLightMsg(when, durMin, late) {
+    var tail = late ? ' (o ya ha pasado la hora).' : '.';
+    if (when === 'am') {
+      return 'No amanece lo suficiente antes de las 22:00' + tail;
+    }
+    return 'Con ' + durSmart(durMin) + ' de ruta no se llega a casa con luz ' +
+      'saliendo entre 06:00 y 22:00' + tail;
+  }
+
+  /* kind: 'light' (con when 'am'|'pm') o 'pleasant'. Pide la previsión del día,
+     fija la hora propuesta en el formulario y recalcula con esa previsión. */
+  function propose(kind, when) {
+    if (st.busy) return;
+    var conflict = retConflictMsg();
+    if (conflict) { setNote(conflict, 'warn'); return; }
+    var v = validate();
+    if (v.err) { msg(v.err, 'err'); return; }
+
+    var dateMin = D.toMin(v.date + 'T00:00');
+    var late = v.date === D.today() && nowMin() > dateMin + D.PROPOSE.to;
+    var now = v.date === D.today() ? nowMin() : null;
+
+    st.busy = true;
+    setProposeBusy(true);
+    setNote(kind === 'light' ? 'Buscando la hora con luz…' : 'Buscando la hora más agradable…', 'ok');
+
+    var probe;
+    try {
+      st.arrivalGiven = false;             /* la propuesta usa la duración fija */
+      var winMin = D.resolveWindow(0, null, durationHours());
+      probe = buildSamples(dateMin + 10 * 60, winMin);
+      /* la duración real de la ruta: la fija (sin track) o la natural (track) */
+      var durMin = probe[probe.length - 1].t;
+    } catch (e) {
+      setIdle();
+      msg(e && e.message ? e.message : 'No se ha podido preparar la ruta.', 'err');
+      return;
+    }
+
+    var handed = false;
+    fetchDayForecast(probe, v.date, durMin).then(function (hourlies) {
+      var res, note;
+      if (kind === 'light') {
+        res = D.proposeLight(hourlies[0] && hourlies[0].sun, {
+          mode: when, dayStart: dateMin, durMin: durMin, nowMin: now
+        });
+        if (!res) { setNote(noLightMsg(when, durMin, late), 'warn'); return; }
+        note = lightNote(res);
+      } else {
+        res = pleasantCandidates(probe, hourlies, dateMin, durMin, now);
+        if (!res) {
+          setNote('No queda franja entre 06:00 y 22:00 para proponer.', 'warn');
+          return;
+        }
+        note = pleasantNote(res);
+      }
+      $('time').value = D.hhmm(res.min);
+      st.demo = false;
+      handed = true;
+      st.busy = false;                 /* calculate() vuelve a ponerse en marcha */
+      $('propose-info').textContent = note;
+      calculate({ hourlies: hourlies, note: note });
+    }).catch(function (e) {
+      setNote(e && e.message ? e.message : 'No se ha podido consultar el tiempo.', 'err');
+    }).then(function () {
+      if (!handed) setIdle();
+    });
+  }
+
+  function setProposeBusy(on) {
+    $('go').disabled = on;
+    $('prop-light').disabled = on;
+    $('prop-pleasant').disabled = on;
   }
 
   /* ---------------- ejemplo con datos simulados ---------------- */
@@ -1007,6 +1162,35 @@
   });
 
   /* ---------------- eventos del formulario ---------------- */
+  /* propuestas de hora de salida */
+  function retConflictMsg() {
+    return $('ret').value
+      ? 'Para proponer la hora, quita la «Hora de vuelta» de Ajustes: ' +
+        'la propuesta se calcula con la duración fija.'
+      : null;
+  }
+  $('prop-light').addEventListener('click', function () {
+    var conflict = retConflictMsg();
+    if (conflict) { setNote(conflict, 'warn'); return; }
+    $('light-when').hidden = false;
+    setNote('¿Sales por la mañana o por la tarde?', 'ok');
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#light-when [data-when]'), function (b) {
+    b.addEventListener('click', function () {
+      var when = b.getAttribute('data-when');
+      Array.prototype.forEach.call(document.querySelectorAll('#light-when [data-when]'), function (x) {
+        var on = x === b;
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        x.classList.toggle('on', on);
+      });
+      propose('light', when);
+    });
+  });
+  $('prop-pleasant').addEventListener('click', function () {
+    $('light-when').hidden = true;
+    propose('pleasant');
+  });
+
   $('form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     st.demo = false;

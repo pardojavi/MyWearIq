@@ -360,4 +360,82 @@ test(16, 'Luz: crepúsculo suave, minutos con luz y eventos de sol', function ()
   assert.strictEqual(bare.light, null);
 });
 
+/* 17 · Propuesta de hora con luz: mañana y tarde */
+test(17, 'Propuesta con luz: la más temprana por la mañana y la más tardía por la tarde', function () {
+  var base = D.toMin('2026-06-15T00:00');
+  var sun = { days: [base], sunrise: [base + 7 * 60], sunset: [base + 19 * 60] };
+
+  var am = D.proposeLight(sun, { mode: 'am', dayStart: base, durMin: 180 });
+  assert.ok(am, 'propone por la mañana');
+  assert.strictEqual(D.hhmm(am.min), '07:30', 'primera hora con luz (07:18 redondeada al cuarto)');
+  assert.ok(am.lightDep >= D.PROPOSE.leaveLight, 'al salir ya se ve: ' + Math.round(am.lightDep) + ' %');
+
+  var pm = D.proposeLight(sun, { mode: 'pm', dayStart: base, durMin: 180 });
+  assert.ok(pm, 'propone por la tarde');
+  assert.strictEqual(D.hhmm(pm.min), '16:15', 'última salida con la que se llega con luz');
+  assert.ok(pm.lightArr >= D.PROPOSE.homeLight, 'al llegar queda luz: ' + Math.round(pm.lightArr) + ' %');
+  assert.strictEqual(pm.arrival, pm.min + 180, 'la llegada es salida + duración');
+
+  /* más largo: menos margen por la tarde */
+  var pm6 = D.proposeLight(sun, { mode: 'pm', dayStart: base, durMin: 360 });
+  assert.ok(pm6.min < pm.min, 'con más horas de ruta se sale antes: ' + D.hhmm(pm6.min));
+
+  /* ya es tarde → no propone horas pasadas; sin sol → nada */
+  var now = base + 20 * 60;
+  assert.strictEqual(D.proposeLight(sun, { mode: 'am', dayStart: base, durMin: 180, nowMin: now }), null);
+  assert.strictEqual(D.proposeLight(null, { mode: 'am', dayStart: base }), null);
+  assert.strictEqual(D.proposeLight(sun, {}), null, 'sin día de referencia');
+});
+
+/* 18 · Propuesta de la hora más agradable */
+test(18, 'Propuesta agradable: cumple las condiciones y elige la mejor', function () {
+  var cands = [
+    { min: 600, feelMin: 5, feelMean: 7, precipMax: 0, probMax: 10 },      /* solo seco */
+    { min: 660, feelMin: 12, feelMean: 14, precipMax: 0.4, probMax: 80 },  /* solo templado */
+    { min: 720, feelMin: 11, feelMean: 16, precipMax: 0, probMax: 5 },     /* las dos */
+    { min: 780, feelMin: 13, feelMean: 30, precipMax: 0, probMax: 5 }      /* las dos, pero caluroso */
+  ];
+  var r = D.proposePleasant(cands);
+  assert.strictEqual(r.min, 720, 'gana el que cumple las dos y está más cerca de 17°');
+  assert.strictEqual(r.warm, true);
+  assert.strictEqual(r.dry, true);
+  assert.strictEqual(r.met, 2);
+
+  /* si ninguna cumple las dos, gana la que cumple más */
+  var r2 = D.proposePleasant([
+    { min: 600, feelMin: 4, feelMean: 6, precipMax: 0, probMax: 10 },
+    { min: 660, feelMin: 10, feelMean: 12, precipMax: 1.2, probMax: 90 }
+  ]);
+  assert.strictEqual(r2.min, 660);
+  assert.strictEqual(r2.met, 1);
+  assert.strictEqual(r2.warm, true);
+  assert.strictEqual(r2.dry, false);
+
+  /* empate: menos probabilidad de lluvia y hora más temprana */
+  var r3 = D.proposePleasant([
+    { min: 700, feelMin: 14, feelMean: 17, precipMax: 0, probMax: 60 },
+    { min: 660, feelMin: 14, feelMean: 17, precipMax: 0, probMax: 10 }
+  ]);
+  assert.strictEqual(r3.min, 660, 'menos probabilidad de lluvia');
+  assert.strictEqual(D.proposePleasant([]), null);
+});
+
+/* 19 · windowStats: evalúa otra hora de salida sin tocar los samples */
+test(19, 'windowStats evalúa ventanas sin mutar los samples', function () {
+  var samples = [
+    { lat: 40, lon: -3, dist: 0, ele: 500, bearing: 90, grade: 0 },
+    { lat: 40, lon: -3, dist: 8, ele: 520, bearing: 90, grade: 1 }
+  ];
+  var hourlies = D.simulateHourlies(samples, '2026-06-15');
+  var s1 = D.windowStats(samples, hourlies, 600, { arrivalMin: 660, vFlat: 25 });
+  assert.strictEqual(samples[0].t, undefined, 'los samples originales no se tocan');
+  assert.strictEqual(s1.departureMin, 600);
+  assert.ok(Math.abs(s1.durationMin - 60) < 1e-6, 'duración exacta: ' + s1.durationMin);
+  assert.ok(s1.feel && s1.feel.mean != null, 'estadísticas de sensación');
+  var s2 = D.windowStats(samples, hourlies, 900, { arrivalMin: 960, vFlat: 25 });
+  assert.strictEqual(s2.departureMin, 900);
+  assert.notStrictEqual(s1.arrivalMin, s2.arrivalMin, 'cada ventana con su hora');
+  assert.strictEqual(samples[0].t, undefined, 'tampoco se tocan en la segunda');
+});
+
 console.log(passed + ' pruebas superadas');

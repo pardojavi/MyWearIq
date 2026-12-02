@@ -112,6 +112,20 @@
         <input type="file" id="gpx" class="vh" accept=".gpx,application/gpx+xml,application/xml,text/xml">
         <p id="track-info" class="sub">Opcional · el tiempo se ajusta tramo a tramo</p>
       </div>
+
+      <!-- Propuestas de hora de salida -->
+      <div class="rowitem" id="propose-wrap">
+        <span class="lbl">Proponer salida</span>
+        <div class="rowbtns">
+          <button type="button" id="prop-light" class="ctl grow">Con luz</button>
+          <button type="button" id="prop-pleasant" class="ctl grow">Tiempo agradable</button>
+        </div>
+        <div class="chips" id="light-when" hidden role="group" aria-label="Franja de luz">
+          <button type="button" class="chip" data-when="am" aria-pressed="false">Por la mañana</button>
+          <button type="button" class="chip" data-when="pm" aria-pressed="false">Por la tarde</button>
+        </div>
+        <p id="propose-info" class="hint">Pide una hora con luz (mañana o tarde) o la hora más agradable del día.</p>
+      </div>
     </div>
 
     <p id="msg" class="status" role="status" aria-live="polite"></p>
