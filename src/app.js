@@ -336,19 +336,32 @@
       setDay(b.getAttribute('data-day'));
     });
   });
+  /* duración: chip fijo («1 h»…«5 h») o personalizada («Otra»: horas + minutos) */
+  var durKey = '3';
   Array.prototype.forEach.call(document.querySelectorAll('#dur-chips [data-dur]'), function (b) {
     b.addEventListener('click', function () {
       setDurChip(b.getAttribute('data-dur'));
     });
   });
   function setDurChip(h) {
+    durKey = h;
     Array.prototype.forEach.call(document.querySelectorAll('#dur-chips [data-dur]'), function (b) {
       var on = b.getAttribute('data-dur') === h;
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('on', on);
     });
-    $('dur-more').hidden = h !== '5';
-    $('duration').value = h === '5' ? '' : h;
+    $('dur-custom').hidden = h !== 'otra';
+  }
+  /* minutos reales del campo personalizado (sin límites: los valida validate) */
+  function customMinutes() {
+    var h = parseInt($('dur-h').value, 10), m = parseInt($('dur-m').value, 10);
+    if (!isFinite(h)) h = 0;
+    if (!isFinite(m)) m = 0;
+    return Math.max(0, h) * 60 + Math.max(0, m);
+  }
+  /* horas para resolveWindow: chip fijo o lo personalizado */
+  function durationHours() {
+    return durKey === 'otra' ? customMinutes() / 60 : parseFloat(durKey);
   }
   /* escribir la fecha a mano fuerza «Otro» */
   $('date').addEventListener('input', function () { setDay('otro'); });
@@ -780,6 +793,14 @@
       return { err: 'La previsión cubre desde hoy hasta 15 días. Elige una fecha dentro de ese margen.' };
     }
     if (!st.track && !st.origin) return { err: 'Pulsa «Mi ubicación» o elige un lugar.' };
+    if (!st.track && durKey === 'otra') {
+      var dh = parseInt($('dur-h').value, 10), dm = parseInt($('dur-m').value, 10);
+      if (!isFinite(dh)) dh = 0;
+      if (!isFinite(dm)) dm = 0;
+      if (dm < 0 || dm > 59) return { err: 'Los minutos de duración van de 0 a 59.' };
+      if (dh < 0 || dh > 14) return { err: 'La duración máxima es de 14 horas.' };
+      if (dh * 60 + dm < 5) return { err: 'Indica la duración en horas y minutos (mínimo 5 minutos).' };
+    }
     return { date: date, dep: D.toMin(date + 'T' + time) };
   }
 
@@ -894,7 +915,7 @@
     st.date = v.date;
     var rawRet = $('ret').value ? D.toMin(v.date + 'T' + $('ret').value) : null;
     st.arrivalGiven = rawRet != null;
-    st.windowMin = D.resolveWindow(v.dep, rawRet, parseFloat($('duration').value) || null);
+    st.windowMin = D.resolveWindow(v.dep, rawRet, durationHours());
     st.arrivalMin = st.arrivalGiven ? v.dep + st.windowMin : null;
 
     var samples, duration;

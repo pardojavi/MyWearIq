@@ -199,6 +199,11 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 2p
 .ctl-with { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ctl-with.numfield { width: 120px; }
 
+/* duración personalizada: horas + minutos */
+.durcustom { margin-top: 10px; }
+.durfields { display: flex; gap: 10px; }
+.durcustom .sub { margin-top: 6px; }
+
 /* botón GPX discontinuo */
 label.gpx {
   display: flex; align-items: center; justify-content: center;

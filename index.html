@@ -87,12 +87,22 @@
           <button type="button" class="chip" data-dur="2" aria-pressed="false">2 h</button>
           <button type="button" class="chip" data-dur="3" aria-pressed="true">3 h</button>
           <button type="button" class="chip" data-dur="4" aria-pressed="false">4 h</button>
-          <button type="button" class="chip" data-dur="5" aria-pressed="false">5 h+</button>
+          <button type="button" class="chip" data-dur="5" aria-pressed="false">5 h</button>
+          <button type="button" class="chip" data-dur="otra" aria-pressed="false">Otra</button>
         </div>
-        <label class="ctl-with numfield" id="dur-more" hidden>
-          <span class="lbl-inline">Horas</span>
-          <input type="number" id="duration" min="0.5" max="14" step="0.25" placeholder="6" inputmode="decimal">
-        </label>
+        <div class="durcustom" id="dur-custom" hidden>
+          <div class="durfields">
+            <label class="ctl-with numfield">
+              <span class="lbl-inline">Horas</span>
+              <input type="number" id="dur-h" min="0" max="14" step="1" placeholder="4" inputmode="numeric">
+            </label>
+            <label class="ctl-with numfield">
+              <span class="lbl-inline">Minutos</span>
+              <input type="number" id="dur-m" min="0" max="59" step="5" placeholder="30" inputmode="numeric">
+            </label>
+          </div>
+          <p class="sub">De 5 minutos a 14 horas · por ejemplo 2 h 45 min</p>
+        </div>
       </div>
 
       <!-- Ruta / track -->
