@@ -367,13 +367,15 @@ test(17, 'Propuesta con luz: la más temprana por la mañana y la más tardía p
 
   var am = D.proposeLight(sun, { mode: 'am', dayStart: base, durMin: 180 });
   assert.ok(am, 'propone por la mañana');
-  assert.strictEqual(D.hhmm(am.min), '07:30', 'primera hora con luz (07:18 redondeada al cuarto)');
-  assert.ok(am.lightDep >= D.PROPOSE.leaveLight, 'al salir ya se ve: ' + Math.round(am.lightDep) + ' %');
+  assert.strictEqual(D.hhmm(am.min), '06:45', 'primera hora con luz para ver sin luces (06:42 → 06:45)');
+  assert.ok(am.lightDep >= D.PROPOSE.seeLight, 'al salir se ve sin iluminación: ' + Math.round(am.lightDep) + ' %');
+  assert.ok(am.min < sun.sunrise[0], 'sale antes de que salga el sol: ' + D.hhmm(am.min));
 
   var pm = D.proposeLight(sun, { mode: 'pm', dayStart: base, durMin: 180 });
   assert.ok(pm, 'propone por la tarde');
-  assert.strictEqual(D.hhmm(pm.min), '16:15', 'última salida con la que se llega con luz');
-  assert.ok(pm.lightArr >= D.PROPOSE.homeLight, 'al llegar queda luz: ' + Math.round(pm.lightArr) + ' %');
+  assert.strictEqual(D.hhmm(pm.min), '16:15', 'última salida con la que se llega viendo sin luces');
+  assert.ok(pm.lightArr >= D.PROPOSE.seeLight, 'al llegar se ve sin iluminación: ' + Math.round(pm.lightArr) + ' %');
+  assert.ok(pm.arrival > sun.sunset[0], 'llega después del ocaso pero con luz: ' + D.hhmm(pm.arrival));
   assert.strictEqual(pm.arrival, pm.min + 180, 'la llegada es salida + duración');
 
   /* más largo: menos margen por la tarde */

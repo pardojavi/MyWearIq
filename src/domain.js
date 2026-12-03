@@ -684,10 +684,10 @@
 
   /* ---------- propuestas de hora de salida ---------- */
   /* Franja y umbrales de las propuestas. `from`/`to` son las 06:00 y las
-     22:00 del día de salida, `step` redondea a cuartos de hora.
-     `leaveLight` = luz mínima para salir de casa (ya se ve),
-     `homeLight` = luz mínima al llegar a casa, `feel` = sensación mínima (°C). */
-  var PROPOSE = { from: 6 * 60, to: 22 * 60, step: 15, leaveLight: 70, homeLight: 20, feel: 9 };
+     22:00 del día de salida, `step` redondea la hora propuesta.
+     `seeLight` = luz mínima para ver sin iluminación: se usa igual para
+     salir de casa y para llegar a casa. `feel` = sensación mínima (°C). */
+  var PROPOSE = { from: 6 * 60, to: 22 * 60, step: 5, seeLight: 30, feel: 9 };
   var IDEAL_FEEL = 17;              /* sensación media con la que se compara el gusto */
 
   function ceilStep(m, step) { return Math.ceil(m / step) * step; }
@@ -695,8 +695,9 @@
 
   /* Hora de salida con luz según el sol del día (`sun` de prepareSun/prepareHourly).
      opts: { mode:'am'|'pm', dayStart, durMin, nowMin } → null si no hay hueco.
-       am → la más temprana a la que ya se ve para salir.
-       pm → la más tardía con la que aún se llega con luz a casa. */
+       am → la más temprana a la que ya se ve sin iluminación.
+       pm → la más tardía con la que aún se ve sin iluminación al llegar.
+     El umbral es el mismo en los dos casos (PROPOSE.seeLight). */
   function proposeLight(sun, opts) {
     opts = opts || {};
     if (!sun || opts.dayStart == null) return null;
@@ -705,6 +706,7 @@
     if (!day || day.sunrise == null || day.sunset == null) return null;
     var sr = day.sunrise, ss = day.sunset;
     var durMin = opts.durMin || 0, step = PROPOSE.step, t, best = null;
+    var see = PROPOSE.seeLight - 1e-6;   /* margen por redondeo de coma flotante */
     var lo = opts.dayStart + PROPOSE.from;
     if (opts.nowMin != null && opts.nowMin > lo) lo = opts.nowMin;
     var hi = opts.dayStart + PROPOSE.to;
@@ -712,12 +714,12 @@
     if (opts.mode === 'pm') {
       for (t = floorStep(hi, step); t >= lo; t -= step) {
         var home = lightAt(sr, ss, t + durMin);
-        if (home != null && home >= PROPOSE.homeLight) { best = t; break; }
+        if (home != null && home >= see) { best = t; break; }
       }
     } else {
       for (t = ceilStep(lo, step); t <= hi; t += step) {
         var out = lightAt(sr, ss, t);
-        if (out != null && out >= PROPOSE.leaveLight) { best = t; break; }
+        if (out != null && out >= see) { best = t; break; }
       }
     }
     if (best == null) return null;

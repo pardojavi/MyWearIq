@@ -28,11 +28,11 @@ y abre <http://localhost:8000/index.html>.
 - **«Ver ejemplo»** ejecuta el flujo completo con un GPX sintético (bucle de 89,3 km) y una
   previsión simulada. Funciona **sin red** y avisa de que los datos no son reales.
 - **Proponer salida**: los botones **«Con luz»** (pregunta si sales *por la mañana* —la más
-  temprana a la que ya se ve— o *por la tarde* —la más tardía con la que aún se llega con luz
-  a casa—) y **«Tiempo agradable»** (sensación ≥ 9° y sin lluvia, indicando cuál de las dos
-  condiciones se cumple) eligen la hora entre **06:00 y 22:00**, la escriben en *Hora* y
-  recalculan. Si ya has fijado *Hora de vuelta* en Ajustes, avisan: la propuesta necesita
-  duración fija.
+  temprana en la que se ve **sin iluminación**— o *por la tarde* —la más tardía con la que
+  aún se ve sin luces al llegar a casa—) y **«Tiempo agradable»** (sensación ≥ 9° y sin
+  lluvia, indicando cuál de las dos condiciones se cumple) eligen la hora entre **06:00 y
+  22:00** cada 5 minutos, la escriben en *Hora* y recalculan. Si ya has fijado *Hora de
+  vuelta* en Ajustes, avisan: la propuesta necesita duración fija.
 - **En el iPhone**: aloja los ficheros en cualquier servicio estático con HTTPS
   (GitHub Pages, Netlify, Cloudflare Pages…) y ábrelo en Safari → *Compartir* →
   *Añadir a pantalla de inicio*. La app ocupa una pantalla completa y se usa con una mano.
@@ -108,11 +108,13 @@ tests/domain.test.js  pruebas en Node (assert), sin dependencias
    marcadas sobre la curva de luz.
 
 7. **Propuesta de hora de salida**: los botones del formulario piden la previsión de **todo el
-   día** (misma API y misma caché de 30 min) y prueban cada cuarto de hora entre **06:00 y
-   22:00** (nunca horas pasadas si es hoy):
-   - **Con luz · por la mañana**: la primera hora con luz ≥ 70 % («ya se ve para salir»).
-   - **Con luz · por la tarde**: la última salida cuya **llegada** queda con luz ≥ 20 %
-     («llegar con algo de luz a casa»), según la duración de la ruta.
+   día** (misma API y misma caché de 30 min) y prueban cada **5 minutos** entre **06:00 y
+   22:00** (nunca horas pasadas si es hoy). El umbral de luz es **el mismo para salir y para
+   llegar**: ver **sin iluminación** (luz ≥ 30 %), así que se sale en cuanto se empieza a ver:
+   - **Con luz · por la mañana**: la primera hora a la que ya se ve sin luces (en torno a
+     18 min antes de que salga el sol).
+   - **Con luz · por la tarde**: la última salida cuya **llegada** sigue viéndose sin luces,
+     según la duración de la ruta (puede caer unos minutos después del ocaso).
    - **Tiempo agradable**: para cada hora se rehace la ventana completa (misma geometría y
      duración) y se mira la **sensación mínima ≥ 9°** y **0 mm de lluvia**; ganan las horas
      que cumplen las dos, después una sola, y dentro de cada grupo la que está más cerca de

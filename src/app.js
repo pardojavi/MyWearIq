@@ -1023,11 +1023,11 @@
   function lightNote(r) {
     if (r.mode === 'am') {
       return 'Propuesta: salir a las ' + D.hhmm(r.min) + ' · amanece a las ' +
-        D.hhmm(r.sunrise) + ' y ya se ve (luz ' + Math.round(r.lightDep) + ' %)';
+        D.hhmm(r.sunrise) + ' y se ve sin luces (luz ' + Math.round(r.lightDep) + ' %)';
     }
     return 'Propuesta: salir a las ' + D.hhmm(r.min) + ' · ocaso a las ' +
-      D.hhmm(r.sunset) + ' y llegas a las ' + D.hhmm(r.arrival) +
-      ' con luz ' + Math.round(r.lightArr) + ' %';
+      D.hhmm(r.sunset) + ' · llegas a las ' + D.hhmm(r.arrival) +
+      ' con luz ' + Math.round(r.lightArr) + ' % (se ve sin luces)';
   }
 
   function pleasantNote(r) {
